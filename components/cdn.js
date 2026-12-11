@@ -1,6 +1,7 @@
 const FS = require('fs');
 const StdLib = require('@doctormckay/stdlib');
 const SteamCrypto = require('@doctormckay/steam-crypto');
+const VDF = require('kvparser');
 
 const Helpers = require('./helpers.js');
 const ContentManifest = require('./content_manifest.js');
@@ -572,6 +573,58 @@ class SteamUserCDN extends SteamUserApps {
 				});
 
 				return resolve({keys: branches});
+			});
+		});
+	}
+
+	/**
+	 * Request the depots section of an app's appinfo for a private (password-protected) beta branch. Steam no longer
+	 * includes private branches in regular product info, so this is how you get the manifest IDs for one.
+	 * @param {int} appID
+	 * @param {string} branchName
+	 * @param {Buffer|string} branchKey - The branch's key as returned by getAppBetaDecryptionKeys (Buffer or hex string)
+	 * @param {function} [callback] - First arg is Error|null, second is the depots section (same shape as appinfo.depots)
+	 * @return Promise
+	 */
+	getPrivateBetaDepotSection(appID, branchName, branchKey, callback) {
+		return StdLib.Promises.timeoutCallbackPromise(15000, ['depots'], callback, async (resolve, reject) => {
+			if (typeof branchKey == 'string') {
+				branchKey = Buffer.from(branchKey, 'hex');
+			}
+
+			let accessToken = '0';
+			try {
+				let {appTokens} = await this.getProductAccessToken([appID], []);
+				accessToken = appTokens[appID] || '0';
+			} catch (ex) {
+				// No access token; the request may still succeed for apps that don't require one
+			}
+
+			this._send(EMsg.ClientPICSPrivateBetaRequest, {
+				appid: appID,
+				access_token: accessToken,
+				beta_name: branchName,
+				password_hash: branchKey
+			}, (body) => {
+				let err = Helpers.eresultError(body.eresult);
+				if (err) {
+					return reject(err);
+				}
+
+				if (!body.depot_section || body.depot_section.length == 0) {
+					return reject(new Error(`No depot section was returned for branch "${branchName}" of app ${appID}`));
+				}
+
+				// Like appinfo, this is text KeyValues with a trailing NUL byte
+				let parsed = VDF.parse(body.depot_section.toString('utf8').replace(/\0$/, ''));
+
+				// The root key is the section name (e.g. "depots"); unwrap it
+				let rootKeys = Object.keys(parsed);
+				if (rootKeys.length == 1 && isNaN(rootKeys[0]) && typeof parsed[rootKeys[0]] == 'object') {
+					parsed = parsed[rootKeys[0]];
+				}
+
+				resolve({depots: parsed});
 			});
 		});
 	}
