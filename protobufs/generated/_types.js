@@ -2456,6 +2456,20 @@
  */
 
 /**
+ * @typedef {object} Proto_CMsgClientPICSPrivateBetaRequest
+ * @property {number} [appid]
+ * @property {string} [access_token]
+ * @property {string} [beta_name]
+ * @property {Buffer} [password_hash]
+ */
+
+/**
+ * @typedef {object} Proto_CMsgClientPICSPrivateBetaResponse
+ * @property {number} [eresult]
+ * @property {Buffer} [depot_section]
+ */
+
+/**
  * @typedef {object} Proto_CMsgClientPICSProductInfoRequest
  * @property {Proto_CMsgClientPICSProductInfoRequest_PackageInfo[]} packages
  * @property {Proto_CMsgClientPICSProductInfoRequest_AppInfo[]} apps

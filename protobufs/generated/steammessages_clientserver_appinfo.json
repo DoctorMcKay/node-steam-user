@@ -414,6 +414,41 @@
         }
       }
     },
+    "CMsgClientPICSPrivateBetaRequest": {
+      "fields": {
+        "appid": {
+          "type": "uint32",
+          "id": 1
+        },
+        "access_token": {
+          "type": "uint64",
+          "id": 2
+        },
+        "beta_name": {
+          "type": "string",
+          "id": 3
+        },
+        "password_hash": {
+          "type": "bytes",
+          "id": 4
+        }
+      }
+    },
+    "CMsgClientPICSPrivateBetaResponse": {
+      "fields": {
+        "eresult": {
+          "type": "int32",
+          "id": 1,
+          "options": {
+            "default": 2
+          }
+        },
+        "depot_section": {
+          "type": "bytes",
+          "id": 2
+        }
+      }
+    },
     "msgpool_soft_limit": {
       "type": "int32",
       "id": 50000,
