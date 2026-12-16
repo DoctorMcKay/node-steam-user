@@ -231,15 +231,14 @@ class SteamUserApps extends SteamUserAppAuth {
 					cache.packages = cache.packages || {};
 
 					(body.apps || []).forEach((app) => {
-						let appInfoVdf = app.buffer.toString('utf8');
 						// It seems that Steam appends a NUL byte. Unsure if this is universal or not, but to make sure
 						// that things work regardless of whether there's a NUL byte at the end, just remove it if it's there.
-						appInfoVdf = appInfoVdf.replace(/\0$/, '');
+						let appInfoVdf = app.buffer ? app.buffer.toString('utf8').replace(/\0$/, '') : null;
 
 						let data = {
 							changenumber: app.change_number,
 							missingToken: !!app.missing_token,
-							appinfo: VDF.parse(appInfoVdf).appinfo
+							appinfo: appInfoVdf ? VDF.parse(appInfoVdf).appinfo : null
 						};
 
 						if ((!cache.apps[app.appid] && requestType == PICSRequestType.Changelist) || (cache.apps[app.appid] && cache.apps[app.appid].changenumber != data.changenumber)) {
@@ -295,15 +294,14 @@ class SteamUserApps extends SteamUserAppAuth {
 					// _parsedData will be populated if we have the PICS cache enabled.
 					// If we don't, we need to parse the data here.
 
-					let appInfoVdf = app.buffer.toString('utf8');
 					// It seems that Steam appends a NUL byte. Unsure if this is universal or not, but to make sure
 					// that things work regardless of whether there's a NUL byte at the end, just remove it if it's there.
-					appInfoVdf = appInfoVdf.replace(/\0$/, '');
+					let appInfoVdf = app.buffer ? app.buffer.toString('utf8').replace(/\0$/, '') : null;
 
 					response.apps[app.appid] = app._parsedData || {
 						changenumber: app.change_number,
 						missingToken: !!app.missing_token,
-						appinfo: VDF.parse(appInfoVdf).appinfo
+						appinfo: appInfoVdf ? VDF.parse(appInfoVdf).appinfo : null
 					};
 
 					let index = appids.indexOf(app.appid);
