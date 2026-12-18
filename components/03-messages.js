@@ -637,8 +637,14 @@ class SteamUserMessages extends SteamUserConnection {
 			};
 		}
 
-		let jobCallback = this._jobs.get(header.targetJobID.toString());
+		let targetJobId = header.targetJobID.toString();
+		let jobCallback = this._jobs.get(targetJobId);
 		if (jobCallback) {
+			if (body && body.response_pending) {
+				// Multi-part response (e.g. ClientPICSProductInfoResponse); refresh the job TTL so subsequent chunks aren't dropped
+				this._jobs.add(targetJobId, jobCallback);
+			}
+
 			// this is a response to something, so invoke the appropriate callback
 			jobCallback.call(this, body, header, cb);
 		} else {

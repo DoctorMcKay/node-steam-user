@@ -66,6 +66,7 @@ class SteamUserConnection extends SteamUserEnums {
 		this._incomingMessageQueue = []; // clear the incoming message queue. If we're disconnecting, we don't care about anything else in the queue.
 
 		this._clearChangelistUpdateTimer();
+		this._clearLicenseInfoRetryTimer();
 	}
 
 	_cancelReconnectTimers(dontClearBackoffTime) {

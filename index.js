@@ -51,6 +51,12 @@ class SteamUser extends SteamUserTwoFactor {
 
 		// App and package cache
 		this._changelistUpdateTimer = null;
+		this._licenseInfoRetryTimer = null;
+		this._loadingLicenseInfo = false;
+		this._reloadLicenseInfo = false;
+		this._licenseInfoRetryAttempts = 0;
+		this._licenseInfoRunId = 0;
+		this._gettingChangelistUpdate = false;
 		this.picsCache = {
 			changenumber: 0,
 			apps: {},
@@ -88,8 +94,11 @@ class SteamUser extends SteamUserTwoFactor {
 
 		if (this.options.savePicsCache) {
 			this._readFile('changenumber.txt').then((changenumber) => {
-				if (changenumber && isFinite(changenumber)) {
-					this.picsCache.changenumber = parseInt(changenumber, 10);
+				if (changenumber) {
+					let parsed = parseInt(changenumber.toString('utf8').trim(), 10);
+					if (isFinite(parsed)) {
+						this.picsCache.changenumber = parsed;
+					}
 				}
 			});
 		}
@@ -154,6 +163,13 @@ class SteamUser extends SteamUserTwoFactor {
 
 		clearTimeout(this._reconnectForCloseDuringAuthTimeout);
 		delete this._reconnectForCloseDuringAuthTimeout;
+
+		this._clearLicenseInfoRetryTimer();
+		this._loadingLicenseInfo = false;
+		this._reloadLicenseInfo = false;
+		this._licenseInfoRetryAttempts = 0;
+		this._licenseInfoRunId = (this._licenseInfoRunId || 0) + 1;
+		this._gettingChangelistUpdate = false;
 	}
 
 	get packageName() {
