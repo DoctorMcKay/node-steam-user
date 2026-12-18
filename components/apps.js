@@ -393,6 +393,7 @@ class SteamUserApps extends SteamUserAppAuth {
 			resetTimer();
 
 			let payload = metaDataOnly ? { apps, packages, meta_data_only: true } : { apps, packages };
+			// Function to handle response of ClientPICSProductInfoRequest (may be called multiple times)
 			this._send(EMsg.ClientPICSProductInfoRequest, payload, (body) => {
 				if (finished) {
 					return;
@@ -411,6 +412,10 @@ class SteamUserApps extends SteamUserAppAuth {
 						remainingPackageIds.delete(pkg.packageid);
 					}
 
+					// Some requested apps/packages might not exist, or we might not have access to them. Steam
+					// reports these separately instead of including them in body.apps/body.packages, so we need to
+					// remove them from our "still waiting on" lists here too. Otherwise we'd wait forever (until the
+					// request times out) for data that Steam is never going to send us.
 					for (let appid of (body.unknown_appids || [])) {
 						if (!unknownAppSet.has(appid)) {
 							unknownAppSet.add(appid);
@@ -427,6 +432,7 @@ class SteamUserApps extends SteamUserAppAuth {
 						remainingPackageIds.delete(packageid);
 					}
 
+					// remainingAppIds and remainingPackageIds contain the IDs that we're still waiting on data for
 					if (!body.response_pending || (remainingAppIds.size === 0 && remainingPackageIds.size === 0)) {
 						finishResolve();
 					}
@@ -467,6 +473,7 @@ class SteamUserApps extends SteamUserAppAuth {
 				for (let app of apps) {
 					let isObj = typeof app === 'object' && app !== null;
 					let appid = parseInt(isObj ? app.appid : app, 10);
+					// Ensure uniqueness to prevent nasty bugs
 					if (isNaN(appid) || seenAppIds.has(appid)) {
 						continue;
 					}
@@ -489,12 +496,14 @@ class SteamUserApps extends SteamUserAppAuth {
 				for (let pkg of packages) {
 					let isObj = typeof pkg === 'object' && pkg !== null;
 					let packageid = parseInt(isObj ? pkg.packageid : pkg, 10);
+					// Ensure uniqueness to prevent nasty bugs
 					if (isNaN(packageid) || seenPackageIds.has(packageid)) {
 						continue;
 					}
 					seenPackageIds.add(packageid);
 					let entry = isObj ? Object.assign({}, pkg, { packageid }) : { packageid };
 					if (inclTokens && !entry.access_token && licenseTokenMap && licenseTokenMap.has(packageid)) {
+						// Check if we have a license for this package which includes a token
 						let token = licenseTokenMap.get(packageid);
 						this.emit('debug', `Using token "${token}" from license for package ${packageid}`);
 						entry.access_token = token;
@@ -522,8 +531,11 @@ class SteamUserApps extends SteamUserAppAuth {
 						}
 					}
 
-					// Remember in the internal PICS cache only (not in the response handed back to the caller)
-					// that Steam doesn't have info for these so we don't treat them as "not yet fetched" forever.
+					// Remember (in the internal PICS cache only - not in the response we hand back to the caller,
+					// since the public contract is that unknown ids show up in unknownApps/unknownPackages, not in
+					// apps/packages) that Steam doesn't have info for these, so that we don't treat them as "not yet
+					// fetched" forever. Without this, every future ownership check would keep re-warning about them
+					// (they'd never show up as cached), and we'd keep re-requesting them from Steam too.
 					if (this.options.enablePicsCache) {
 						let cache = this.picsCache;
 						cache.apps = cache.apps || {};
@@ -541,6 +553,7 @@ class SteamUserApps extends SteamUserAppAuth {
 				let applyFullResponse = (rawResult) => {
 					recordUnknowns(rawResult.unknownAppids, rawResult.unknownPackageids);
 
+					// If we're using the PICS cache, then add the items in this response to it
 					let cache = this.options.enablePicsCache ? this.picsCache : null;
 					if (cache) {
 						cache.apps = cache.apps || {};
@@ -570,8 +583,7 @@ class SteamUserApps extends SteamUserAppAuth {
 							}
 							cache.packages[pkg.packageid] = data;
 
-							// Request info for all the apps in this package, if this request didn't originate from the license list or changelist
-							// (both of which process all packages first before requesting package contents)
+							// Request info for all the apps in this package, if this request didn't originate from the license list or changelist, because then we'll first process all packages before requesting all package contents
 							if (requestType != PICSRequestType.Licenses && requestType != PICSRequestType.Changelist) {
 								let pkgAppids = (data.packageinfo || {}).appids || [];
 								if (pkgAppids.length > 0) {
@@ -584,7 +596,7 @@ class SteamUserApps extends SteamUserAppAuth {
 					}
 				};
 
-				// If we don't use PICS cache or require fresh product info for changelist request, perform a direct request
+				// If we don't use PICS cache or require fresh product info for changelist request, then just perform a normal request
 				if (!this.options.enablePicsCache || requestType == PICSRequestType.Changelist) {
 					let rawResult = await this._sendPICSProductInfoRequest(apps, packages, false);
 					applyFullResponse(rawResult);
@@ -681,7 +693,7 @@ class SteamUserApps extends SteamUserAppAuth {
 					}
 				}
 
-				// Fetch access tokens for all missing_token items collected across ALL multi-part metadata responses
+				// We want tokens: fetch access tokens for all missing_token items collected across ALL multi-part metadata responses
 				if (inclTokens && (missingTokenApps.size > 0 || missingTokenPackages.size > 0)) {
 					let tokenlessAppids = apps
 						.filter(app => !unknownAppSet.has(app.appid) && missingTokenApps.has(app.appid) && !app.access_token)
@@ -695,6 +707,7 @@ class SteamUserApps extends SteamUserAppAuth {
 						let tokenedCachedApps = [];
 						let tokenedCachedPackages = [];
 
+						// Attach retrieved access tokens to products to request
 						for (let app of apps) {
 							let token = appTokens[app.appid];
 							if (token && token != '0') {
@@ -719,6 +732,7 @@ class SteamUserApps extends SteamUserAppAuth {
 
 						if (tokenedCachedApps.length > 0 || tokenedCachedPackages.length > 0) {
 							let authMeta = await this._sendPICSProductInfoRequest(tokenedCachedApps, tokenedCachedPackages, true);
+							recordUnknowns(authMeta.unknownAppids, authMeta.unknownPackageids);
 							for (let app of authMeta.apps) {
 								shaList.apps[app.appid] = app.sha ? app.sha.toString('hex') : null;
 								if (!app.missing_token) {
@@ -735,7 +749,7 @@ class SteamUserApps extends SteamUserAppAuth {
 					}
 				}
 
-				// Filter down to only apps & packages that are missing, stale, or can now be upgraded with a token
+				// Filter out any apps & packages we already have cached and do not need to be refreshed
 				let appsToFetch = apps.filter((app) => {
 					if (unknownAppSet.has(app.appid)) {
 						return false;
@@ -772,10 +786,20 @@ class SteamUserApps extends SteamUserAppAuth {
 					return cachedPkg.sha !== shaList.packages[pkg.packageid];
 				});
 
+				// Request the apps & packages we need to refresh (if we have nothing to refresh / no stale data, skip the full request)
 				if (appsToFetch.length > 0 || packagesToFetch.length > 0) {
 					let fullResult = await this._sendPICSProductInfoRequest(appsToFetch, packagesToFetch, false);
 					applyFullResponse(fullResult);
 					await this._saveProductInfo(response);
+				}
+
+				// Keep unknown ids out of the returned apps/packages maps even if they were previously stored
+				// as null placeholders in the internal PICS cache (they belong in unknownApps/unknownPackages only).
+				for (let appid of unknownAppSet) {
+					delete cached.apps[appid];
+				}
+				for (let packageid of unknownPkgSet) {
+					delete cached.packages[packageid];
 				}
 
 				return resolve({
@@ -1213,7 +1237,7 @@ class SteamUserApps extends SteamUserAppAuth {
 
 			let { packages } = await this.getProductInfo([], packageids, true, undefined, PICSRequestType.Licenses);
 
-			if (this._licenseInfoRunId !== runId || !this.steamID) {
+			if (this._licenseInfoRunId !== runId || !this.steamID || this._reloadLicenseInfo) {
 				return;
 			}
 
@@ -1229,6 +1253,12 @@ class SteamUserApps extends SteamUserAppAuth {
 			await this.getProductInfo(Array.from(appidSet), [], true, undefined, PICSRequestType.PackageContents);
 
 			if (this._licenseInfoRunId !== runId || !this.steamID) {
+				return;
+			}
+
+			// If licenses changed while we were loading, let the finally block reload for the updated
+			// license list before emitting ownershipCached so listeners never see uncached packages.
+			if (this._reloadLicenseInfo) {
 				return;
 			}
 
